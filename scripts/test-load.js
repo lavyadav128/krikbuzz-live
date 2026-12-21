@@ -16,12 +16,27 @@ async function run() {
   const clients = [];
   const receivedMap = new Map(); // seq -> Array<arrivalTs>
 
+  let readyCount = 0;
+  const allReady = new Promise((resolve) => {
+    const check = setInterval(() => {
+      if (readyCount >= CLIENTS) {
+        clearInterval(check);
+        resolve();
+      }
+    }, 50);
+    setTimeout(() => {
+      clearInterval(check);
+      resolve();
+    }, 10000);
+  });
+
   await Promise.all(
     Array.from({ length: CLIENTS }).map(
       (_, idx) =>
         new Promise((resolve, reject) => {
           const ws = new WebSocket(`${WS_URL}/ws?matchId=demo`);
           const timer = setTimeout(() => reject(new Error(`Client ${idx} connect timeout`)), 10000);
+          let isReady = false;
           ws.on('open', () => {
             clearTimeout(timer);
             resolve(ws);
@@ -29,7 +44,12 @@ async function run() {
           ws.on('message', (raw) => {
             const now = Date.now();
             const msg = JSON.parse(raw.toString());
-            if (msg.type === 'ball' && typeof msg.seq === 'number') {
+            if (msg.type === 'replay_complete' && !isReady) {
+              isReady = true;
+              readyCount += 1;
+              return;
+            }
+            if (msg.type === 'ball' && typeof msg.seq === 'number' && !msg.replayed && isReady) {
               if (!receivedMap.has(msg.seq)) receivedMap.set(msg.seq, []);
               receivedMap.get(msg.seq).push(now);
             }
@@ -43,7 +63,9 @@ async function run() {
     )
   );
 
-  console.log(`All ${CLIENTS} clients connected! Waiting for live balls (up to 10s)...`);
+  await allReady;
+  console.log(`All ${readyCount}/${CLIENTS} clients synced & ready! Measuring live fan-out for 9s...`);
+  receivedMap.clear();
 
   await new Promise((r) => setTimeout(r, 9000));
 

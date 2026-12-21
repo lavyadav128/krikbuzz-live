@@ -1,7 +1,33 @@
 import Redis from 'ioredis';
 import { config } from '../config.js';
 
-const CHANNEL = 'krikbuzz:events';
+const NAMESPACE = (process.env.REDIS_NAMESPACE || config.nodeEnv || 'default').trim();
+const CHANNEL = `krikbuzz:${NAMESPACE}:events`;
+const RL_PREFIX = `krikbuzz:${NAMESPACE}:rl:`;
+
+// Single atomic Lua sliding-window rate limiter — eliminates race conditions under parallel bursts
+const RATE_LIMIT_LUA = `
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local windowStart = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local windowMs = tonumber(ARGV[4])
+local member = ARGV[5]
+
+redis.call('ZREMRANGEBYSCORE', key, 0, windowStart)
+local count = redis.call('ZCARD', key)
+if count >= limit then
+  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+  local retryMs = math.ceil(windowMs / limit)
+  if oldest[2] then
+    retryMs = math.max(500, math.floor(tonumber(oldest[2]) + windowMs - now))
+  end
+  return {0, 0, retryMs}
+end
+redis.call('ZADD', key, now, member)
+redis.call('PEXPIRE', key, windowMs + 1000)
+return {1, limit - count - 1, 0}
+`;
 
 let pubClient = null;
 let subClient = null;
@@ -96,21 +122,15 @@ export async function checkRateLimit(key, limit = 5, windowMs = 10000) {
 
   if (isRedisReady && pubClient) {
     try {
-      const redisKey = `krikbuzz:rl:${key}`;
+      const redisKey = `${RL_PREFIX}${key}`;
       const member = `${now}-${Math.random().toString(36).slice(2, 8)}`;
-      const pipe = pubClient.multi();
-      pipe.zremrangebyscore(redisKey, 0, windowStart);
-      pipe.zadd(redisKey, now, member);
-      pipe.zcard(redisKey);
-      pipe.pexpire(redisKey, windowMs + 1000);
-      const res = await pipe.exec();
-      const count = res?.[2]?.[1] || 0;
-      if (count > limit) {
-        // Remove the rejected entry so spam doesn't extend lockout unfairly
-        await pubClient.zrem(redisKey, member);
-        return { allowed: false, remaining: 0, retryAfterMs: Math.ceil(windowMs / limit) };
-      }
-      return { allowed: true, remaining: Math.max(0, limit - count), retryAfterMs: 0 };
+      const res = await pubClient.eval(RATE_LIMIT_LUA, 1, redisKey, now, windowStart, limit, windowMs, member);
+      const allowed = Number(res?.[0]) === 1;
+      return {
+        allowed,
+        remaining: Math.max(0, Number(res?.[1] || 0)),
+        retryAfterMs: Number(res?.[2] || 0),
+      };
     } catch {
       // Fall through to memory limiter
     }

@@ -191,20 +191,23 @@ async function run() {
   if (abuse.status === 422) ok('POST /api/matches/demo/chat (AI moderation -> 422)');
   else fail('POST /api/matches/demo/chat (moderation)', `expected 422, got ${abuse.status}`);
 
-  let got429 = false;
-  for (let i = 0; i < 7; i++) {
-    const r = await req('/api/matches/demo/chat', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${fanToken}` },
-      body: JSON.stringify({ text: `Go Mavericks ${i}!` }),
-    });
-    if (r.status === 429) {
-      got429 = true;
-      break;
-    }
+  // Send 7 messages concurrently so slow remote LLM moderation doesn't expire the 10s window mid-loop
+  const burst = await Promise.all(
+    Array.from({ length: 7 }, (_, i) =>
+      req('/api/matches/demo/chat', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${fanToken}` },
+        body: JSON.stringify({ text: `Go Mavericks ${i}!` }),
+      })
+    )
+  );
+  const count429 = burst.filter((r) => r.status === 429).length;
+  const count201 = burst.filter((r) => r.status === 201).length;
+  if (count429 >= 1 && count201 <= 5) {
+    ok('POST /api/matches/demo/chat (rate limit 5/10s -> 429)', `${count201} allowed, ${count429} throttled`);
+  } else {
+    fail('POST /api/matches/demo/chat (rate limit)', `allowed=${count201}, throttled=${count429}`);
   }
-  if (got429) ok('POST /api/matches/demo/chat (rate limit 5/10s -> 429)');
-  else fail('POST /api/matches/demo/chat (rate limit)', 'never returned 429');
 
   // 11. Ask the match (grounded answer + refusal)
   const ask1 = await req('/api/matches/demo/ask', {
