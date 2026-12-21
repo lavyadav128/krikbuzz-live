@@ -3,7 +3,7 @@ services:
     name: krikbuzz-live
     runtime: node
     plan: free
-    buildCommand: npm --prefix server install && npm --prefix client install && npm --prefix client run build
+    buildCommand: npm --prefix server install --omit=dev && npm --prefix client install --include=dev && npm --prefix client run build
     startCommand: npm --prefix server start
     healthCheckPath: /api/health
     envVars:
@@ -21,6 +21,8 @@ services:
         value: openai/gpt-4o-mini
       - key: OPENROUTER_FALLBACK_MODEL
         value: meta-llama/llama-3.1-8b-instruct
+      - key: OPENROUTER_SITE_URL
+        value: https://krikbuzz-live-whyh.onrender.com
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
