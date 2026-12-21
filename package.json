@@ -1,0 +1,22 @@
+{
+  "name": "krikbuzz-live",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Krikbuzz Live — real-time AI cricket match centre (India AI Open Round 2)",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "dev": "node scripts/dev.js",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "test": "npm --prefix server test",
+    "test:contract": "node scripts/test-contract.js",
+    "test:load": "node scripts/test-load.js",
+    "generate:vapid": "node server/src/utils/generateVapid.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
