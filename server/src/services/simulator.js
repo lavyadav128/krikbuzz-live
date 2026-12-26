@@ -370,12 +370,15 @@ export async function simulateNextBall(matchId = 'demo', forcedOutcome = null) {
     // 2. Non-blocking async follow-ups (fire & forget inside safe catch)
     (async () => {
       // M6(a): AI commentary generated strictly from ball data JSON
-      // Smart quota conservation: invoke live LLM whenever a viewer is connected, OR on
-      // forced admin deliveries, OR on milestone events (4, 6, W) so free quotas never burn idle.
+      // Quota protection:
+      //   - 0 LLM calls when no viewer is connected (unless admin explicitly triggered /simulate)
+      //   - When viewers are watching, call LLM on high-impact moments (4, 6, W) so free daily
+      //     quotas stay reserved for "Ask the match", innings summaries, and chat moderation.
+      //   - All other deliveries use crisp, strictly grounded deterministic commentary templates.
       try {
         const viewers = getConnectedStats().total;
         const isMilestone = Boolean(delivery.isWicket || delivery.runsOffBat === 4 || delivery.runsOffBat === 6);
-        const shouldCallAI = viewers > 0 || Boolean(forcedOutcome) || isMilestone;
+        const shouldCallAI = Boolean(forcedOutcome) || (viewers > 0 && isMilestone);
 
         const { commentary, source } = shouldCallAI
           ? await generateBallCommentary(ballPayload)
