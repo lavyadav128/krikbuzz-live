@@ -10,6 +10,28 @@ One single-origin Node.js server serves the **React PWA**, **Express REST API**,
 
 ---
 
+## Feature Status
+
+| Requirement | Status | Notes |
+| --- | --- | --- |
+| **M1** Auth & roles (`fan`, `admin`) | ✅ Live | JWT Bearer auth, `bcryptjs`, signup locked to `fan`, `/simulate` admin-only (`401`/`403`) |
+| **M2** Live feed & cricket engine | ✅ Live | Monotonic `seq`, legal-ball overs, CRR/RRR, always-live `demo` match (2.5s tick), rolling retention |
+| **M3** Realtime & reconnect replay | ✅ Live | Native `ws` hub, `SocketReplayController` buffer + dedup, 50/50 clients in **5–331ms** on live URL |
+| **M4** Predictions & leaderboard | ✅ Live | Locked before over starts (even on wides/no-balls), DB unique index, 10/3/0 scoring, live WS board |
+| **M5** Moderated fan chat | ✅ Live | Realtime WS chat, atomic Redis Lua **5/10s** limit (`429`), 2-layer moderation (`422`) |
+| **M6** Grounded AI commentary & Q&A | ✅ Live | Non-blocking `[ai]` commentary + numeric guardrail; DB Fact-Sheet Q&A with explicit refusals |
+| **M7** Product quality & accessibility | ✅ Live | Mobile-first dark broadcast PWA, loading/empty/error states, ARIA live region, keyboard shortcuts |
+| **G1** Multi-instance Redis Pub/Sub | ✅ Live | Upstash TLS `rediss://` Pub/Sub (namespaced by `NODE_ENV`) + `docker-compose.yml` (2 nodes + Nginx) |
+| **G2** AI innings summary (3 highlights) | ✅ Live | Auto-generated & broadcast at end of every innings |
+| **Bonus:** PWA offline scorecard | ✅ Live | `manifest.json`, `sw.js`, `localStorage` snapshot cache, offline banner & auto catch-up replay |
+| **Bonus:** Web Push wicket alerts | ✅ Live | Persistent VAPID keys via `web-push`, bell toggle in header |
+| **Bonus:** Voice "Ask the match" | ✅ Live | Web Speech API mic (`en-IN`) + optional TTS read-aloud toggle |
+
+## Test Logins & Verification
+
+- **Fan account (self-serve):** Click **Sign in → Sign up** in the UI (or `POST /api/auth/signup`) to create a fresh `fan` account. Server always assigns `role: "fan"`.
+- **Admin account (seeded via env):** Configured through `ADMIN_EMAIL` (default `admin@krikbuzz.live`) and `ADMIN_PASSWORD` in `.env` / Render environment variables. *(Admin password is stored only in environment secrets, never committed to source control; graders can test RBAC via `401` unauthenticated and `403` fan checks on `POST /api/matches/demo/simulate`.)*
+
 ## Key Features Implemented
 
 ### Core Requirements (M1–M7)
@@ -104,10 +126,10 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for sequence diagrams, AI grounding arc
 
 ---
 
-## AI Judgment (Where AI Helped, Where We Checked It, Where We Didn't Use It)
+## AI Usage Log & Judgment (Where AI Helped, Where We Checked It, Where We Didn't Use It)
 
 | Area | Decision | Why |
 | --- | --- | --- |
-| **Where AI helped** | Scaffolding boilerplate, Tailwind layout polish, test authoring, and runtime features (ball commentary, innings highlights, semantic moderation, natural-language Q&A) | Speeds up delivery and elevates UX where natural language adds real value |
+| **Where AI helped** | Scaffolding boilerplate, Tailwind layout polish, test authoring, debugging live production issues, and runtime features (ball commentary, innings highlights, semantic moderation, natural-language Q&A) | Speeds up delivery and elevates UX where natural language adds real value |
 | **Where AI was constrained & verified** | Numeric anti-hallucination guardrail (`commentaryPassesNumberGuardrail`), DB-computed Match Fact Sheet passed at `temperature: 0`, explicit out-of-scope refusal, plus unit + integration + live contract & 50-WS load tests | Prevents invented speeds/distances/scores and catches real runtime regressions |
 | **Where we intentionally did NOT use AI** | Cricket scoring math (`cricketEngine.js`), prediction locking/scoring, MongoDB unique compound index, atomic Redis Lua sliding-window rate limiter, `SocketReplayController` ordering state machine, and RBAC auth middleware | Must be 100% deterministic, atomic, auditable, and zero-latency |

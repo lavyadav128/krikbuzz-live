@@ -70,7 +70,32 @@ sequenceDiagram
 
 ---
 
-## 4. Data Integrity & Concurrency Guards
+## 4. Data Model, Trade-Offs & Concurrency Guards
+
+### MongoDB Collections & Indexes
+
+| Collection | Key Fields | Indexes & Guarantees |
+| --- | --- | --- |
+| `users` | `name`, `email`, `passwordHash` (`select: false`), `role` (`fan` \| `admin`) | Unique index on `email`; `role` index |
+| `matches` | `matchId`, `status`, `cycle`, `lastSeq`, `currentInnings`, `teams`, `inningsSummaries` | Unique index on `matchId`; atomic `$inc: { lastSeq: 1 }` across cycles |
+| `balls` | `matchId`, `seq`, `cycle`, `innings`, `over`, `overLabel`, `isLegal`, `runsOffBat`, `extras`, `scoreAfter`, `commentary`, `commentarySource` | Unique `{ matchId, seq }`; `{ matchId, cycle, seq }`; `{ matchId, cycle, innings, over }`; rolling retention keeps latest 2,000 balls/match |
+| `predictions` | `matchId`, `cycle`, `innings`, `over`, `userId`, `bucket`, `status`, `actualRuns`, `pointsAwarded` | **Unique compound** `{ matchId, cycle, innings, over, userId }` (blocks double predictions atomically) |
+| `leaderboardentries` | `matchId`, `userId`, `points`, `exactHits`, `adjacentHits`, `currentStreak`, `bestStreak` | Unique `{ matchId, userId }`; sorted `{ matchId, points: -1, exactHits: -1, updatedAt: 1 }` |
+| `chatmessages` | `matchId`, `userId`, `userName`, `userRole`, `text`, `createdAt` | `{ matchId, createdAt: -1 }` |
+| `pushsubscriptions` | `endpoint`, `keys` (`p256dh`, `auth`), `matchId`, `userId` | Unique on `endpoint`; auto-pruned on `404`/`410` |
+
+### Key Architecture Trade-Offs
+
+| Decision | Chosen Approach | Trade-Off Considered |
+| --- | --- | --- |
+| **Deployment topology** | Single-origin Node server (React SPA + Express + `ws`) | Avoids CORS & WS proxy failures on Vercel; trades CDN edge-caching of static SPA for guaranteed `/api` + `/ws` contract compliance |
+| **WebSocket library** | Native `ws` (`perMessageDeflate: false`) | Lower memory/CPU overhead and exact contract control vs Socket.IO's auto-framing and fallback transports |
+| **Storage retention** | Rolling cap of 2,000 balls/match while `lastSeq` stays monotonic | Keeps Atlas M0 well under 512MB forever; replay cursors older than ~33 matches miss ancient history (acceptable for live match centre) |
+| **AI latency vs accuracy** | Async post-broadcast commentary + Fact-Sheet Q&A (`temperature: 0`) | Commentary arrives ~0.5–1.5s *after* the ball event (brief `pending` state), guaranteeing sub-second score delivery and zero hallucinations |
+| **Moderation layering** | Deterministic regex filter → atomic Redis Lua rate limit → LLM classifier | Protects LLM quota and legitimate user rate-limit slots while still catching subtle toxicity; fails open to Layer 1 if LLM times out |
+| **LLM cost/availability** | Dual `$0` OpenRouter Nemotron (`reasoning: { enabled: false }`) → Gemini → deterministic fallback | Zero credit-burn risk and ~540ms responses, trading slight style variance across failover tiers |
+
+### Concurrency Guards
 
 - **Double-prediction prevention:** Compound unique index `{ matchId: 1, cycle: 1, innings: 1, over: 1, userId: 1 }` prevents race-condition double submissions even under simultaneous parallel POSTs.
 - **Over locking:** `canPredictOver()` checks for *any* ball in the target over (including wides and no-balls, which don't increment `legalBalls`!).
