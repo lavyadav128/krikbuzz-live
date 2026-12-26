@@ -3,8 +3,8 @@ import { Ball } from '../models/Ball.js';
 import { config } from '../config.js';
 import { DEMO_TEAMS, pickBowlerOrder } from './teams.js';
 import { computeInningsScorecard, computeRunRate, formatOvers } from './cricketEngine.js';
-import { broadcastMatchEvent, formatBallPayload } from '../ws/hub.js';
-import { generateBallCommentary, generateInningsSummary } from './ai.js';
+import { broadcastMatchEvent, formatBallPayload, getConnectedStats } from '../ws/hub.js';
+import { generateBallCommentary, generateInningsSummary, buildDeterministicCommentary } from './ai.js';
 import { scoreOverPredictions, getLeaderboard } from './predictionService.js';
 import { sendWicketPushNotification } from './push.js';
 
@@ -213,6 +213,15 @@ export async function simulateNextBall(matchId = 'demo', forcedOutcome = null) {
           : `${match.teams.teamB.name} won the toss and elected to bat first`;
       await match.save();
 
+      // Rolling retention: keep latest N balls per match so Atlas M0 never hits 512MB
+      // while match.lastSeq keeps incrementing monotonically forever.
+      const pruneBelowSeq = match.lastSeq - config.maxStoredBallsPerMatch;
+      if (pruneBelowSeq > 0) {
+        Ball.deleteMany({ matchId, seq: { $lte: pruneBelowSeq } }).catch((err) =>
+          console.warn('[simulator] prune error:', err.message)
+        );
+      }
+
       await broadcastMatchEvent(matchId, {
         type: 'cycle_reset',
         matchId,
@@ -361,8 +370,16 @@ export async function simulateNextBall(matchId = 'demo', forcedOutcome = null) {
     // 2. Non-blocking async follow-ups (fire & forget inside safe catch)
     (async () => {
       // M6(a): AI commentary generated strictly from ball data JSON
+      // Smart quota conservation: invoke live LLM whenever a viewer is connected, OR on
+      // forced admin deliveries, OR on milestone events (4, 6, W) so free quotas never burn idle.
       try {
-        const { commentary, source } = await generateBallCommentary(ballPayload);
+        const viewers = getConnectedStats().total;
+        const isMilestone = Boolean(delivery.isWicket || delivery.runsOffBat === 4 || delivery.runsOffBat === 6);
+        const shouldCallAI = viewers > 0 || Boolean(forcedOutcome) || isMilestone;
+
+        const { commentary, source } = shouldCallAI
+          ? await generateBallCommentary(ballPayload)
+          : { commentary: buildDeterministicCommentary(ballPayload), source: 'fallback' };
         await Ball.updateOne(
           { _id: ballDoc._id },
           { $set: { commentary, commentarySource: source } }

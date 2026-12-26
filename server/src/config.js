@@ -41,13 +41,16 @@ export const config = {
   adminName: process.env.ADMIN_NAME || 'Match Referee',
 
   openRouterApiKey: (process.env.OPENROUTER_API_KEY || '').trim(),
-  openRouterModel: process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini',
-  openRouterFallbackModel: process.env.OPENROUTER_FALLBACK_MODEL || 'meta-llama/llama-3.1-8b-instruct',
-  openRouterSiteUrl: process.env.OPENROUTER_SITE_URL || 'https://krikbuzz-live.onrender.com',
+  openRouterModel: process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3.5-super-vl:free',
+  openRouterFallbackModel: process.env.OPENROUTER_FALLBACK_MODEL || 'nvidia/nemotron-3.5-lightning:free',
+  openRouterSiteUrl: process.env.OPENROUTER_SITE_URL || 'https://krikbuzz-live-whyh.onrender.com',
   openRouterAppName: process.env.OPENROUTER_APP_NAME || 'Krikbuzz Live',
 
   geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
   geminiModel: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+
+  // Rolling retention keeps Atlas M0 free tier under ~5MB forever while lastSeq increments monotonically
+  maxStoredBallsPerMatch: Math.max(500, Number(process.env.MAX_STORED_BALLS_PER_MATCH || 2000)),
 
   simulatorEnabled: process.env.SIMULATOR_ENABLED !== 'false',
   simulatorIntervalMs: Math.max(1000, Number(process.env.SIMULATOR_INTERVAL_MS || 2500)),

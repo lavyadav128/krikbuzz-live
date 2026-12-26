@@ -96,3 +96,31 @@ sequenceDiagram
 4. **Fourth bottleneck — Chat & AI LLM rate limits / cost:**
    - 100k fans chatting breaks single-room UX and LLM moderation bills explode.
    - **Fix:** Shard chat into regional/club rooms, batch moderation calls, move to a fast dedicated local classifier (e.g., distilled toxicity model on GPU), and cache repeated "Ask the match" answers per `seq` (`matchId:seq:normalizedQuestion`) so "who is the top scorer?" hits Redis instead of the LLM 10,000 times!
+
+---
+
+## 6. What Broke in Production & How We Fixed It
+
+1. **Render build failed (`vite: not found`, exit 127):**
+   - *Cause:* `render.yaml` set `NODE_ENV=production`, causing `npm --prefix client install` to skip `devDependencies` (`vite`, `tailwindcss`, `@vitejs/plugin-react`).
+   - *Fix:* Explicit `npm --prefix server install --omit=dev && npm --prefix client install --include=dev && npm --prefix client run build` (commit `e7553cd`).
+2. **Local dev balls leaked into live Render WebSocket stream (`seq #39 → #638`):**
+   - *Cause:* Local `localhost:5000` and Render both connected to the same Upstash Redis database and published to the unnamespaced `krikbuzz:events` channel.
+   - *Fix:* Namespaced pub/sub channels and rate-limit keys by `NODE_ENV` (`krikbuzz:production:events` vs `krikbuzz:development:events`) (commit `8f8ed65`).
+3. **Parallel chat burst bypassed 5/10s rate limit & rule block shrank user quota:**
+   - *Cause:* Sequential `multi()` + `zrem` raced under concurrent requests, and running rate limit before deterministic moderation caused a `422` abuse block to consume a legitimate quota slot.
+   - *Fix:* Layer-1 deterministic check runs first at 0ms; rate limit uses a single **atomic Redis Lua script** sliding window (commit `8f8ed65`).
+4. **OpenRouter `402 Insufficient credits` after 5.3 days (173,030 idle simulator balls):**
+   - *Cause:* Paid model slugs ran on every 2.5s tick even with 0 connected fans, exhausting trial credits and growing MongoDB Atlas M0 past 173k documents.
+   - *Fix:* Switched to verified `$0` free Nemotron models (`nvidia/nemotron-3.5-super-vl:free` → `nvidia/nemotron-3.5-lightning:free`) with `reasoning: { enabled: false }` (~540ms latency!), gated idle LLM commentary on `viewers > 0 || isMilestone`, and added rolling ball retention (`MAX_STORED_BALLS_PER_MATCH=2000`) while `lastSeq` stays strictly monotonic forever.
+5. **Reasoning models returned empty `message.content`:**
+   - *Cause:* Hybrid reasoning models spent `max_tokens` inside internal reasoning traces before emitting visible text.
+   - *Fix:* Passed `reasoning: { enabled: false }` in OpenRouter requests, dropping response time from ~5.5s to **540ms–773ms** with clean JSON output.
+
+---
+
+## 7. AI Judgment Summary
+
+- **Used AI for:** natural-language ball commentary, 3-highlight innings summaries, semantic chat moderation (Layer 2), grounded Q&A synthesis, UI/test scaffolding, and debugging assistance.
+- **Verified AI outputs with:** post-generation numeric guardrail (`commentaryPassesNumberGuardrail`), authoritative DB-computed Match Fact Sheet, unit tests (`vitest`), MongoDB integration tests (`supertest`), automated live contract suite (`scripts/test-contract.js`), and 50-client WSS fan-out benchmark (`scripts/test-load.js`).
+- **Kept 100% deterministic (no AI):** cricket rules & legal-ball counting, prediction locking/scoring & unique constraints, JWT/RBAC enforcement, WebSocket replay ordering/deduplication (`SocketReplayController`), atomic Lua rate limiting, and Layer-1 abuse filtering.

@@ -17,6 +17,7 @@ async function run() {
   const receivedMap = new Map(); // seq -> Array<arrivalTs>
 
   let readyCount = 0;
+  let measuring = false;
   const allReady = new Promise((resolve) => {
     const check = setInterval(() => {
       if (readyCount >= CLIENTS) {
@@ -49,7 +50,7 @@ async function run() {
               readyCount += 1;
               return;
             }
-            if (msg.type === 'ball' && typeof msg.seq === 'number' && !msg.replayed && isReady) {
+            if (msg.type === 'ball' && typeof msg.seq === 'number' && !msg.replayed && measuring) {
               if (!receivedMap.has(msg.seq)) receivedMap.set(msg.seq, []);
               receivedMap.get(msg.seq).push(now);
             }
@@ -64,14 +65,29 @@ async function run() {
   );
 
   await allReady;
-  console.log(`All ${readyCount}/${CLIENTS} clients synced & ready! Measuring live fan-out for 9s...`);
-  receivedMap.clear();
+  // Wait briefly for any ball already mid-flight to settle, then start clean measurement window
+  const cutoffSeq = await new Promise((resolve) => {
+    let maxSeen = 0;
+    const onMsg = (raw) => {
+      const m = JSON.parse(raw.toString());
+      if (m.type === 'ball' && m.seq > maxSeen) maxSeen = m.seq;
+    };
+    clients.forEach((c) => c.on('message', onMsg));
+    setTimeout(() => {
+      clients.forEach((c) => c.off('message', onMsg));
+      resolve(maxSeen);
+    }, 400);
+  });
+  measuring = true;
+  console.log(`All ${readyCount}/${CLIENTS} clients synced & ready! Measuring live fan-out after seq #${cutoffSeq} for 9s...`);
 
   await new Promise((r) => setTimeout(r, 9000));
 
   for (const ws of clients) ws.close();
 
-  const entries = [...receivedMap.entries()].sort((a, b) => a[0] - b[0]);
+  const entries = [...receivedMap.entries()]
+    .filter(([seq]) => seq > cutoffSeq)
+    .sort((a, b) => a[0] - b[0]);
   if (entries.length === 0) {
     console.error('FAIL: No live ball received during test window.');
     process.exit(1);

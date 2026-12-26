@@ -153,23 +153,31 @@ async function run() {
     });
   });
 
-  // 8. Predictions + duplicate check
+  // 8. Predictions + duplicate check (pick a comfortably upcoming over to avoid 2.5s simulator race)
   const snap = await req('/api/matches/demo');
-  const nextInn = snap.body?.currentInnings || 1;
-  const nextOv = snap.body?.predictable?.nextOver;
-  if (nextOv) {
+  const totalOvers = snap.body?.totalOvers || 5;
+  const currentInn = snap.body?.currentInnings || 1;
+  let predInn = currentInn;
+  let predOv = snap.body?.predictable?.nextOver;
+  if (predOv && predOv + 1 <= totalOvers) {
+    predOv += 1;
+  } else if (!predOv && currentInn === 1) {
+    predInn = 2;
+    predOv = 1;
+  }
+  if (predOv) {
     const p1 = await req('/api/matches/demo/predictions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${fanToken}` },
-      body: JSON.stringify({ innings: nextInn, over: nextOv, bucket: '6-10' }),
+      body: JSON.stringify({ innings: predInn, over: predOv, bucket: '6-10' }),
     });
     const p2 = await req('/api/matches/demo/predictions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${fanToken}` },
-      body: JSON.stringify({ innings: nextInn, over: nextOv, bucket: '11+' }),
+      body: JSON.stringify({ innings: predInn, over: predOv, bucket: '11+' }),
     });
     if (p1.status === 201 && p2.status === 409) {
-      ok('POST /api/matches/demo/predictions', `Inn ${nextInn} Ov ${nextOv} accepted once, duplicate blocked (409)`);
+      ok('POST /api/matches/demo/predictions', `Inn ${predInn} Ov ${predOv} accepted once, duplicate blocked (409)`);
     } else {
       fail('POST /api/matches/demo/predictions', `p1=${p1.status}, p2=${p2.status}`);
     }

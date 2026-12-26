@@ -2,7 +2,11 @@
 
 A real-time, mobile-first AI cricket match centre built for **India AI Open — Round 2 (Full Stack Developer · Build)**.
 
-One single-origin Node.js server serves the **React PWA**, **Express REST API**, and **native WebSocket (`ws`) hub**, backed by **MongoDB**, optional **Redis pub/sub** for horizontal scaling, and **OpenRouter** for grounded AI commentary, Q&A, innings summaries, and chat moderation.
+- **Live Demo:** https://krikbuzz-live-whyh.onrender.com *(single origin: UI + `/api/*` + `/ws`)*
+- **Health Endpoint:** https://krikbuzz-live-whyh.onrender.com/api/health
+- **CI:** GitHub Actions runs unit tests, MongoDB integration tests, and the React PWA production build on every push to `main`.
+
+One single-origin Node.js server serves the **React PWA**, **Express REST API**, and **native WebSocket (`ws`) hub**, backed by **MongoDB Atlas**, **Upstash Redis pub/sub** for horizontal scaling, and **OpenRouter (`nvidia/nemotron-3.5-super-vl:free` → `nvidia/nemotron-3.5-lightning:free`) → Gemini (`gemini-3.8-flash`)** dual-provider failover for grounded AI commentary, Q&A, innings summaries, and chat moderation.
 
 ---
 
@@ -96,4 +100,14 @@ BASE_URL=http://localhost:3000 npm run test:load
 5. Generate persistent VAPID keys once with `npm run generate:vapid` and set `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`.
 6. Keep the live link awake (e.g., an external `/api/health` ping every 10 minutes) so graders and hiring companies experience zero cold starts through 31 Jan.
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for sequence diagrams, AI grounding architecture, and scaling analysis up to 100,000 fans.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for sequence diagrams, AI grounding architecture, **AI Judgment**, **Production Bugs Hit & Fixed**, and scaling analysis up to 100,000 fans.
+
+---
+
+## AI Judgment (Where AI Helped, Where We Checked It, Where We Didn't Use It)
+
+| Area | Decision | Why |
+| --- | --- | --- |
+| **Where AI helped** | Scaffolding boilerplate, Tailwind layout polish, test authoring, and runtime features (ball commentary, innings highlights, semantic moderation, natural-language Q&A) | Speeds up delivery and elevates UX where natural language adds real value |
+| **Where AI was constrained & verified** | Numeric anti-hallucination guardrail (`commentaryPassesNumberGuardrail`), DB-computed Match Fact Sheet passed at `temperature: 0`, explicit out-of-scope refusal, plus unit + integration + live contract & 50-WS load tests | Prevents invented speeds/distances/scores and catches real runtime regressions |
+| **Where we intentionally did NOT use AI** | Cricket scoring math (`cricketEngine.js`), prediction locking/scoring, MongoDB unique compound index, atomic Redis Lua sliding-window rate limiter, `SocketReplayController` ordering state machine, and RBAC auth middleware | Must be 100% deterministic, atomic, auditable, and zero-latency |

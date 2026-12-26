@@ -18,11 +18,13 @@ services:
       - key: OPENROUTER_API_KEY
         sync: false
       - key: OPENROUTER_MODEL
-        value: openai/gpt-4o-mini
+        value: nvidia/nemotron-3.5-super-vl:free
       - key: OPENROUTER_FALLBACK_MODEL
-        value: meta-llama/llama-3.1-8b-instruct
+        value: nvidia/nemotron-3.5-lightning:free
       - key: OPENROUTER_SITE_URL
         value: https://krikbuzz-live-whyh.onrender.com
+      - key: MAX_STORED_BALLS_PER_MATCH
+        value: "2000"
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL

@@ -71,6 +71,8 @@ export async function callLLM(messages, { temperature = 0.2, maxTokens = 220, ti
             model,
             temperature,
             max_tokens: maxTokens,
+            // Disable chain-of-thought reasoning on hybrid models so JSON/commentary returns in <1s
+            reasoning: { enabled: false },
             messages,
           }),
         });
